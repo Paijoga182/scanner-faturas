@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Scanner de Faturas</title>
+<style>
+  :root {
+    --bg: #0f1714;
+    --surface: #16201c;
+    --surface-2: #1d2a24;
+    --border: #2a3a32;
+    --text: #eef2ef;
+    --text-muted: #9bb0a6;
+    --accent: #3fae73;
+    --accent-dark: #2c7d52;
+    --danger: #d9534f;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 16px;
+  }
+  h1 {
+    font-size: 18px;
+    font-weight: 600;
+    margin: 4px 0 16px;
+    text-align: center;
+    letter-spacing: 0.2px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  #reader-wrap {
+    position: relative;
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: #000;
+    aspect-ratio: 1 / 1;
+  }
+  #reader { width: 100%; height: 100%; }
+  #reader video { width: 100% !important; height: 100% !important; object-fit: cover; }
+  .scan-frame {
+    position: absolute;
+    inset: 18% 18%;
+    border: 2px solid var(--accent);
+    border-radius: 12px;
+    pointer-events: none;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.35);
+  }
+  .status {
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 13px;
+    margin-top: 10px;
+  }
+  .field {
+    margin-bottom: 14px;
+  }
+  label {
+    display: block;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+  }
+  input, select {
+    width: 100%;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 11px 12px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+  input:focus, select:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .row2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  button {
+    width: 100%;
+    border: none;
+    border-radius: 10px;
+    padding: 14px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-confirm {
+    background: var(--accent);
+    color: #06140d;
+  }
+  .btn-confirm:active { background: var(--accent-dark); }
+  .btn-secondary {
+    background: transparent;
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    margin-top: 10px;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+  }
+  .badge-known { background: rgba(63,174,115,0.18); color: var(--accent); }
+  .badge-new { background: rgba(217,83,79,0.18); color: var(--danger); }
+  .hidden { display: none !important; }
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 16px;
+    right: 16px;
+    background: var(--accent);
+    color: #06140d;
+    padding: 14px;
+    border-radius: 12px;
+    text-align: center;
+    font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    z-index: 50;
+  }
+  .toast.error { background: var(--danger); color: #fff; }
+  .spinner {
+    display: inline-block;
+    width: 16px; height: 16px;
+    border: 2px solid rgba(255,255,255,0.3);
+    border-top-color: #06140d;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<h1>📠 Scanner de Faturas</h1>
+
+<div id="scan-view">
+  <div class="card" style="padding:8px;">
+    <div id="reader-wrap">
+      <div id="reader"></div>
+      <div class="scan-frame"></div>
+    </div>
+    <p class="status" id="scan-status">Aponta a câmara para o QR Code da fatura</p>
+  </div>
+</div>
+
+<div id="confirm-view" class="hidden">
+  <div class="card">
+    <span id="nif-badge" class="badge badge-known">Estabelecimento conhecido</span>
+    <div class="field">
+      <label>Estabelecimento</label>
+      <input type="text" id="f-estabelecimento">
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label>Data</label>
+        <input type="date" id="f-data">
+      </div>
+      <div class="field">
+        <label>Valor (€)</label>
+        <input type="number" step="0.01" id="f-valor">
+      </div>
+    </div>
+    <div class="field">
+      <label>Categoria</label>
+      <select id="f-categoria"></select>
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label>Tipo</label>
+        <select id="f-tipo">
+          <option value="Gasto">Gasto</option>
+          <option value="Ganho">Ganho</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Pagamento</label>
+        <select id="f-pagamento">
+          <option>Cartão</option>
+          <option>Dinheiro</option>
+          <option>Transferência</option>
+          <option>MB Way</option>
+          <option>Débito Direto</option>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label>NIF</label>
+      <input type="text" id="f-nif" disabled>
+    </div>
+    <button class="btn-confirm" id="btn-save">✓ Confirmar e adicionar à planilha</button>
+    <button class="btn-secondary" id="btn-cancel">Cancelar e escanear de novo</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script>
+// ===========================================================
+// CONFIGURA AQUI o URL da tua implantação do Apps Script
+// ===========================================================
+const API_URL = "https://script.google.com/macros/s/AKfycbzNv7WisqGRMJmIkn87m7dgTaec_r2zTp2xQAh4f441iw1O3kwCmkiXTscdbscUT5SQ/exec";
+
+let html5QrCode;
+let rawQrAtual = "";
+
+function showToast(msg, isError) {
+  const t = document.createElement("div");
+  t.className = "toast" + (isError ? " error" : "");
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2800);
+}
+
+async function callApi(payload) {
+  const res = await fetch(API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload)
+  });
+  return res.json();
+}
+
+async function carregarCategorias(selecionada) {
+  const select = document.getElementById("f-categoria");
+  select.innerHTML = "<option>A carregar...</option>";
+  try {
+    const resp = await callApi({ action: "categorias" });
+    select.innerHTML = "";
+    resp.categorias.forEach(function (cat) {
+      const opt = document.createElement("option");
+      opt.value = cat;
+      opt.textContent = cat;
+      select.appendChild(opt);
+    });
+    if (selecionada) select.value = selecionada;
+  } catch (e) {
+    select.innerHTML = '<option value="Outros">Outros</option>';
+  }
+}
+
+function onScanSuccess(decodedText) {
+  html5QrCode.pause(true);
+  document.getElementById("scan-status").innerHTML = '<span class="spinner"></span>A processar...';
+  rawQrAtual = decodedText;
+
+  callApi({ action: "parse", qrText: decodedText }).then(function (r) {
+    if (!r.ok) {
+      showToast(r.error || "QR Code não reconhecido.", true);
+      setTimeout(function () {
+        document.getElementById("scan-status").textContent = "Aponta a câmara para o QR Code da fatura";
+        html5QrCode.resume();
+      }, 1600);
+      return;
+    }
+    abrirConfirmacao(r);
+  }).catch(function () {
+    showToast("Erro de ligação ao servidor.", true);
+    html5QrCode.resume();
+  });
+}
+
+function abrirConfirmacao(r) {
+  document.getElementById("scan-view").classList.add("hidden");
+  document.getElementById("confirm-view").classList.remove("hidden");
+
+  document.getElementById("f-estabelecimento").value = r.estabelecimento || "";
+  document.getElementById("f-data").value = r.data || new Date().toISOString().slice(0, 10);
+  document.getElementById("f-valor").value = r.valor || "";
+  document.getElementById("f-nif").value = r.nif || "";
+  document.getElementById("f-tipo").value = "Gasto";
+
+  const badge = document.getElementById("nif-badge");
+  if (r.nifConhecido) {
+    badge.textContent = "Estabelecimento conhecido";
+    badge.className = "badge badge-known";
+  } else {
+    badge.textContent = "Estabelecimento novo — escolhe a categoria";
+    badge.className = "badge badge-new";
+  }
+
+  carregarCategorias(r.categoria);
+}
+
+function fecharConfirmacao() {
+  document.getElementById("confirm-view").classList.add("hidden");
+  document.getElementById("scan-view").classList.remove("hidden");
+  document.getElementById("scan-status").textContent = "Aponta a câmara para o QR Code da fatura";
+  html5QrCode.resume();
+}
+
+document.getElementById("btn-cancel").addEventListener("click", fecharConfirmacao);
+
+document.getElementById("btn-save").addEventListener("click", function () {
+  const btn = this;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>A guardar...';
+
+  const payload = {
+    action: "save",
+    data: document.getElementById("f-data").value,
+    valor: document.getElementById("f-valor").value,
+    estabelecimento: document.getElementById("f-estabelecimento").value,
+    categoria: document.getElementById("f-categoria").value,
+    tipo: document.getElementById("f-tipo").value,
+    formaPagamento: document.getElementById("f-pagamento").value,
+    nif: document.getElementById("f-nif").value,
+    origem: "QR Code",
+    raw: rawQrAtual,
+    notas: ""
+  };
+
+  callApi(payload).then(function (r) {
+    btn.disabled = false;
+    btn.innerHTML = "✓ Confirmar e adicionar à planilha";
+    if (r.ok) {
+      showToast("Adicionado à planilha ✓");
+      fecharConfirmacao();
+    } else {
+      showToast(r.error || "Erro ao guardar.", true);
+    }
+  }).catch(function () {
+    btn.disabled = false;
+    btn.innerHTML = "✓ Confirmar e adicionar à planilha";
+    showToast("Erro de ligação ao servidor.", true);
+  });
+});
+
+function iniciarScanner() {
+  html5QrCode = new Html5Qrcode("reader");
+  html5QrCode.start(
+    { facingMode: "environment" },
+    { fps: 10, qrbox: { width: 230, height: 230 } },
+    onScanSuccess
+  ).catch(function (err) {
+    document.getElementById("scan-status").textContent = "Não foi possível aceder à câmara: " + err;
+  });
+}
+
+window.addEventListener("load", iniciarScanner);
+</script>
+</body>
+</html>
